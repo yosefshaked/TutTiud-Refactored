@@ -8,7 +8,7 @@ function ensureDataClient(client) {
 async function defaultRunDiagnostics({ dataClient, signal }) {
   const client = ensureDataClient(dataClient);
   const options = signal ? { signal } : undefined;
-  const { data, error } = await client.rpc('tuttiud.setup_assistant_diagnostics', {}, options);
+  const { data, error } = await client.rpc('setup_assistant_diagnostics', {}, options);
   if (error) {
     throw error;
   }

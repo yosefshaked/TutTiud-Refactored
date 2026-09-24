@@ -187,7 +187,7 @@ export default function SetupAssistant() {
     setSavingState('saving');
 
     try {
-      const { data, error } = await dataClient.rpc('tuttiud.setup_assistant_diagnostics');
+      const { data, error } = await dataClient.rpc('setup_assistant_diagnostics');
       if (error) {
         throw error;
       }
