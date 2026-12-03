@@ -26,6 +26,7 @@ import { normalizeTagIdsForWrite } from '@/features/students/utils/tags.js';
 import { useStudentTags } from '@/features/students/hooks/useStudentTags.js';
 import { getStudentComparator, STUDENT_SORT_OPTIONS } from '@/features/students/utils/sorting.js';
 import { saveFilterState, loadFilterState } from '@/features/students/utils/filter-state.js';
+import { toSearchTokens, textMatchesTokens, digitsMatch } from '@/features/students/utils/search.js';
 import { normalizeMembershipRole, isAdminRole } from '@/features/students/utils/endpoints.js';
 import { fetchLooseSessions } from '@/features/sessions/api/loose-sessions.js';
 import MyPendingReportsCard from '@/features/sessions/components/MyPendingReportsCard.jsx';
@@ -338,21 +339,18 @@ export default function StudentsPage() {
       });
     }
 
-    // Filter by search query (trimmed: mobile keyboards often append a space after a suggested word)
-    const query = searchQuery.trim().toLowerCase();
-    if (query) {
-      result = result.filter((s) => {
-        const name = (s.name || '').toLowerCase();
-        const contactName = (s.contact_name || '').toLowerCase();
-        const phone = (s.contact_phone || '').toLowerCase();
-        const nationalId = (s.national_id || '').toLowerCase();
-        return (
-          name.includes(query) ||
-          contactName.includes(query) ||
-          phone.includes(query) ||
-          nationalId.includes(query)
-        );
-      });
+    // Filter by search query. Normalized (extra/hard spaces, invisible marks from mobile keyboards)
+    // and word-based, so "first last", "last first" and "  first  last " all match.
+    const tokens = toSearchTokens(searchQuery);
+    if (tokens.length) {
+      result = result.filter((s) => (
+        textMatchesTokens(s.name, tokens) ||
+        textMatchesTokens(s.contact_name, tokens) ||
+        textMatchesTokens(s.contact_phone, tokens) ||
+        textMatchesTokens(s.national_id, tokens) ||
+        digitsMatch(s.contact_phone, searchQuery) ||
+        digitsMatch(s.national_id, searchQuery)
+      ));
     }
 
     // Filter by day of week
