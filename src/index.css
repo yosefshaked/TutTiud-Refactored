@@ -177,3 +177,9 @@
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
 }
+/* Mobile focused search (students list): while the on-screen keyboard is open,
+   hide the app header so only the search box + results are visible.
+   The attribute is set on <html> by StudentsPage. */
+html[data-mobile-search-focus="true"] [data-app-header] {
+  display: none;
+}

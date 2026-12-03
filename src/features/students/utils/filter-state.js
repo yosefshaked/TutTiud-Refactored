@@ -5,6 +5,11 @@
 
 const STORAGE_PREFIX = 'tuttiud:student-filters';
 
+// Saved filters are only restored for a short period of focused work.
+// After this window the page falls back to its default filters, so stale
+// filters (e.g. a forgotten day/tag filter) don't hide students days later.
+export const FILTER_STATE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+
 /**
  * Get storage key for a specific organization and page
  * @param {string} orgId - Organization ID
@@ -29,7 +34,22 @@ export function saveFilterState(orgId, page, filters) {
 
   try {
     const key = getStorageKey(orgId, page);
-    const data = JSON.stringify(filters);
+    // Keep the original timestamp when nothing changed, so the TTL counts
+    // from the last actual filter change and not from every page visit.
+    let savedAt = Date.now();
+    const existingRaw = window.sessionStorage.getItem(key);
+    if (existingRaw) {
+      const existing = JSON.parse(existingRaw);
+      const existingSavedAt = Number(existing?.savedAt);
+      if (
+        Number.isFinite(existingSavedAt) &&
+        savedAt - existingSavedAt <= FILTER_STATE_TTL_MS &&
+        JSON.stringify(existing?.filters) === JSON.stringify(filters)
+      ) {
+        savedAt = existingSavedAt;
+      }
+    }
+    const data = JSON.stringify({ savedAt, filters });
     window.sessionStorage.setItem(key, data);
   } catch (error) {
     console.error('[filter-state] Failed to save filter state:', error);
@@ -55,7 +75,15 @@ export function loadFilterState(orgId, page) {
       return null;
     }
 
-    return JSON.parse(data);
+    const parsed = JSON.parse(data);
+    const savedAt = Number(parsed?.savedAt);
+    // Legacy entries (no timestamp) and expired entries are discarded
+    if (!parsed?.filters || !Number.isFinite(savedAt) || Date.now() - savedAt > FILTER_STATE_TTL_MS) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+
+    return parsed.filters;
   } catch (error) {
     console.error('[filter-state] Failed to load filter state:', error);
     return null;
