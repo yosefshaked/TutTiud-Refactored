@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { ChevronDown, Search, RotateCcw } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import { ChevronDown, Search, RotateCcw, X } from 'lucide-react';
 import { cn } from '@/lib/utils.js';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,7 @@ export function StudentFilterSection({
   const handleDayChange = onDayChange || onDayFilterChange || (() => {});
 
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const searchInputRef = useRef(null);
 
   const hasAdvancedFilters = useMemo(() => {
     return dayFilter !== null || (showInstructorFilter && instructorFilterId !== null && instructorFilterId !== '') || (showStatusFilter && statusFilter !== 'active') || (tagFilter !== null && tagFilter !== '');
@@ -69,9 +70,11 @@ export function StudentFilterSection({
             )}
           </Button>
         </div>
-        <div className="relative">
+        <div className="flex items-center gap-2">
+        <div className="relative flex-1">
           <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" aria-hidden="true" />
           <Input
+            ref={searchInputRef}
             type="text"
             placeholder="חיפוש לפי שם, טלפון, תעודת זהות..."
             value={searchQuery}
@@ -85,9 +88,38 @@ export function StudentFilterSection({
               }
             }}
             enterKeyHint="search"
-            className="pr-9 text-right"
+            className="pr-9 pl-9 text-right"
             dir="rtl"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="ניקוי החיפוש"
+              // Keep focus (and the keyboard) in the search field while clearing
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onSearchChange('');
+                searchInputRef.current?.focus();
+              }}
+              className="absolute left-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {/* Focused-search mode: exit closes the keyboard and returns to the regular view (results are kept) */}
+        {compact && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => searchInputRef.current?.blur()}
+          >
+            יציאה
+          </Button>
+        )}
         </div>
 
         {/* Focused-search mode: advanced filters are hidden, so make active ones visible */}
