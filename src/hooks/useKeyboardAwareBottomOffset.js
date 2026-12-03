@@ -93,16 +93,23 @@ export function useIsKeyboardOpen() {
       setIsOpen(visualOverlap >= KEYBOARD_MIN_HEIGHT || windowShrink >= KEYBOARD_MIN_HEIGHT)
     }
 
-    // Focus changes happen before the keyboard animates in, so re-check shortly after too
-    const onFocusIn = () => {
+    // Leaving a text field (blur, or focus moving to a link/button that was tapped):
+    // wait before re-checking. Closing immediately would shift the layout between
+    // finger-down and finger-up, so a tap on a search result would land elsewhere.
+    const recheckLater = () => {
+      window.setTimeout(compute, 300)
+    }
+    // Focus entering a text field happens before the keyboard animates in,
+    // so check now and again shortly after.
+    const onFocusIn = (event) => {
+      if (!isEditableElement(event?.target)) {
+        recheckLater()
+        return
+      }
       compute()
       window.setTimeout(compute, 300)
     }
-    // On blur, wait before re-checking: closing immediately would shift the layout
-    // in the middle of a tap (e.g. tapping a search result) and the tap would miss.
-    const onFocusOut = () => {
-      window.setTimeout(compute, 300)
-    }
+    const onFocusOut = recheckLater
 
     compute()
     vv?.addEventListener('resize', compute)
