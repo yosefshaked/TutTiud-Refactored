@@ -58,8 +58,7 @@ export default function StudentsPage() {
   const [filtersRestored, setFiltersRestored] = useState(false); // Track when filters have been restored from sessionStorage
   const [filtersRestoredFor, setFiltersRestoredFor] = useState(''); // `${orgId}:${filterMode}` the restored filters belong to
   const [isSearchFocused, setIsSearchFocused] = useState(false); // Search input focused (mobile focused-search mode)
-  const [listMaxHeight, setListMaxHeight] = useState(null);
-  const listContainerRef = useRef(null);
+  const [visibleViewport, setVisibleViewport] = useState(null); // Visible area above the keyboard (focused-search panel)
   const isKeyboardOpen = useIsKeyboardOpen();
   const [pendingReportsCount, setPendingReportsCount] = useState(0); // Count of loose reports awaiting assignment
   const [pendingReportsDialogOpen, setPendingReportsDialogOpen] = useState(false); // For instructor's pending reports dialog
@@ -406,32 +405,38 @@ export default function StudentsPage() {
     };
   }, [isSearchFocusMode]);
 
-  // In focused-search mode the results scroll inside their own box that ends at the keyboard,
-  // so the search box stays at the top while scrolling through results
+  // In focused-search mode the list card becomes a fixed panel covering exactly the visible area
+  // above the keyboard: the search box stays at its top and only the results scroll inside it.
+  // Tracking the visual viewport keeps it in place even when the browser scrolls/pans the page
+  // (e.g. iOS moves the visual viewport while the keyboard is open).
   useEffect(() => {
     if (!isSearchFocusMode) {
-      setListMaxHeight(null);
+      setVisibleViewport(null);
       return undefined;
     }
     const vv = window.visualViewport;
     const update = () => {
-      const el = listContainerRef.current;
-      if (!el) return;
-      const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-      const top = el.getBoundingClientRect().top;
-      setListMaxHeight(Math.max(120, Math.floor(visibleBottom - top - 8)));
+      setVisibleViewport({
+        top: vv ? vv.offsetTop : 0,
+        left: vv ? vv.offsetLeft : 0,
+        width: vv ? vv.width : window.innerWidth,
+        height: vv ? vv.height : window.innerHeight,
+      });
     };
-    const frame = requestAnimationFrame(update);
+    update();
     vv?.addEventListener('resize', update);
     vv?.addEventListener('scroll', update);
     window.addEventListener('resize', update);
+    window.addEventListener('scroll', update);
     return () => {
-      cancelAnimationFrame(frame);
       vv?.removeEventListener('resize', update);
       vv?.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update);
     };
   }, [isSearchFocusMode]);
+
+  const focusPanelActive = isSearchFocusMode && Boolean(visibleViewport);
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -645,8 +650,18 @@ export default function StudentsPage() {
           <span>טוען את רשימת התלמידים...</span>
         </div>
       ) : isSuccess ? (
-        <Card className="w-full">
-          <CardHeader className={isSearchFocusMode ? 'space-y-sm p-sm' : 'space-y-sm'}>
+        <Card
+          className={focusPanelActive ? 'flex flex-col rounded-none border-0 shadow-none' : 'w-full'}
+          style={focusPanelActive ? {
+            position: 'fixed',
+            top: visibleViewport.top,
+            left: visibleViewport.left,
+            width: visibleViewport.width,
+            height: visibleViewport.height,
+            zIndex: 55,
+          } : undefined}
+        >
+          <CardHeader className={isSearchFocusMode ? 'shrink-0 space-y-sm p-sm' : 'space-y-sm'}>
             <div className={isSearchFocusMode ? 'hidden' : 'flex items-center justify-between'}>
               <CardTitle className="text-base font-semibold text-foreground">
                 {isAdmin ? 'רשימת תלמידים' : 'רשימת התלמידים שלי'}
@@ -726,9 +741,7 @@ export default function StudentsPage() {
           </CardHeader>
 
           <CardContent
-            ref={listContainerRef}
-            className="p-0"
-            style={isSearchFocusMode && listMaxHeight ? { maxHeight: listMaxHeight, overflowY: 'auto', overscrollBehavior: 'contain' } : undefined}
+            className={focusPanelActive ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-0' : 'p-0'}
           >
             {hasNoResults ? (
               <div className="p-lg text-center text-neutral-600">
