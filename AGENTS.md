@@ -566,7 +566,7 @@
   - Added `translateZ(0)` transform to force GPU acceleration and keep navigation in its own compositing layer, preventing scroll jank.
   - Explicitly sets `position: 'fixed'` in inline style to reinforce fixed positioning behavior.
   - Added `isolation: 'isolate'` to create a new stacking context and prevent interference from browser's floating UI elements (e.g., scroll-to-top buttons).
-- The navigation responds to keyboard visibility via `useKeyboardAwareBottomOffset` which translates it upward when the virtual keyboard is shown.
+- The navigation is hidden while the virtual keyboard is open (`useIsKeyboardOpen()`); previously it was lifted above the keyboard, which covered the little remaining content area (e.g. search results).
 - Z-index is set to `z-[60]` to ensure it stays above dialogs and other UI elements.
 
 ## Documentation
@@ -925,6 +925,10 @@
     - **No spam**: Only one request per statusFilter change
     - **Refetch trigger**: When statusFilter changes, `fetchStudents` called via useEffect dependency
     - **Benefits**: Reduces network traffic, no race conditions, instant client-side filtering
+  - **Search & filter persistence (2026-12)**:
+    - Search text is trimmed before matching (mobile keyboards append a space after suggested words) and matches name, contact name, phone and national ID.
+    - Saved filters (`src/features/students/utils/filter-state.js`) expire 2 hours after the last actual filter change (`FILTER_STATE_TTL_MS`); unchanged re-saves keep the original timestamp, and legacy entries without a timestamp are discarded. The page only saves after restoring the current org/mode's filters (`filtersRestoredFor`).
+  - **Mobile focused search (2026-12)**: While the search input is focused and the on-screen keyboard is open (`useIsKeyboardOpen()` in `src/hooks/useKeyboardAwareBottomOffset.js`), the page shows only the search box + results: page title, card header row and advanced filters are hidden, `html[data-mobile-search-focus]` hides the AppShell header (`[data-app-header]`, rule in `src/index.css`), and results scroll in a box ending at the keyboard. A notice with "איפוס" appears when hidden filters are active. Enter/"search" on the keyboard closes it.
   - **Unified API Endpoint** (`/api/students-list`):
     - **Single endpoint replaces** `/api/students` and `/api/my-students` (eliminated 801 lines of duplicate code)
     - **Full CRUD operations**: GET (all users), POST (admin only), PUT (admin only)

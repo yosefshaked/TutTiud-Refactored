@@ -29,6 +29,7 @@ import { saveFilterState, loadFilterState } from '@/features/students/utils/filt
 import { normalizeMembershipRole, isAdminRole } from '@/features/students/utils/endpoints.js';
 import { fetchLooseSessions } from '@/features/sessions/api/loose-sessions.js';
 import MyPendingReportsCard from '@/features/sessions/components/MyPendingReportsCard.jsx';
+import { useIsKeyboardOpen } from '@/hooks/useKeyboardAwareBottomOffset.js';
 
 export default function StudentsPage() {
   const { activeOrg, activeOrgId, activeOrgHasConnection, tenantClientReady } = useOrg();
@@ -55,6 +56,11 @@ export default function StudentsPage() {
   const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'inactive' | 'all'
   const [filteredStudents, setFilteredStudents] = useState([]); // Local client-side filtered list
   const [filtersRestored, setFiltersRestored] = useState(false); // Track when filters have been restored from sessionStorage
+  const [filtersRestoredFor, setFiltersRestoredFor] = useState(''); // `${orgId}:${filterMode}` the restored filters belong to
+  const [isSearchFocused, setIsSearchFocused] = useState(false); // Search input focused (mobile focused-search mode)
+  const [listMaxHeight, setListMaxHeight] = useState(null);
+  const listContainerRef = useRef(null);
+  const isKeyboardOpen = useIsKeyboardOpen();
   const [pendingReportsCount, setPendingReportsCount] = useState(0); // Count of loose reports awaiting assignment
   const [pendingReportsDialogOpen, setPendingReportsDialogOpen] = useState(false); // For instructor's pending reports dialog
   const [canViewInactive, setCanViewInactive] = useState(false); // For instructors - permission to view inactive students
@@ -189,6 +195,7 @@ export default function StudentsPage() {
     
     // Mark filters as restored so fetching can proceed
     setFiltersRestored(true);
+    setFiltersRestoredFor(`${activeOrgId}:${filterMode}`);
   }, [activeOrgId, filterMode, isAdmin]);
 
   // Load visibility setting for instructors and handle statusFilter restoration
@@ -294,9 +301,10 @@ export default function StudentsPage() {
     }
   }, [isAdmin, user, instructors, activeOrgId]);
 
-  // Save filter state whenever it changes
+  // Save filter state whenever it changes (only after this org/mode's saved filters were restored,
+  // so the initial defaults don't overwrite them and the saved timestamp isn't refreshed needlessly)
   useEffect(() => {
-    if (activeOrgId) {
+    if (activeOrgId && filtersRestoredFor === `${activeOrgId}:${filterMode}`) {
       const filterState = {
         searchQuery,
         dayFilter,
@@ -312,7 +320,7 @@ export default function StudentsPage() {
       
       saveFilterState(activeOrgId, filterMode, filterState);
     }
-  }, [activeOrgId, filterMode, isAdmin, searchQuery, dayFilter, instructorFilterId, tagFilter, sortBy, statusFilter]);
+  }, [activeOrgId, filterMode, filtersRestoredFor, isAdmin, searchQuery, dayFilter, instructorFilterId, tagFilter, sortBy, statusFilter]);
 
   // Client-side filtering and sorting - applied to all fetched students
   useEffect(() => {
@@ -331,14 +339,20 @@ export default function StudentsPage() {
       });
     }
 
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
+    // Filter by search query (trimmed: mobile keyboards often append a space after a suggested word)
+    const query = searchQuery.trim().toLowerCase();
+    if (query) {
       result = result.filter((s) => {
         const name = (s.name || '').toLowerCase();
+        const contactName = (s.contact_name || '').toLowerCase();
         const phone = (s.contact_phone || '').toLowerCase();
         const nationalId = (s.national_id || '').toLowerCase();
-        return name.includes(query) || phone.includes(query) || nationalId.includes(query);
+        return (
+          name.includes(query) ||
+          contactName.includes(query) ||
+          phone.includes(query) ||
+          nationalId.includes(query)
+        );
       });
     }
 
@@ -366,6 +380,58 @@ export default function StudentsPage() {
 
     setFilteredStudents(result);
   }, [students, isAdmin, statusFilter, searchQuery, dayFilter, instructorFilterId, tagFilter, sortBy, canViewInactive]);
+
+  // Mobile focused search: while typing in the search box with the on-screen keyboard open,
+  // show only the search box + results (page/app headers and bottom nav are hidden).
+  const isSearchFocusMode = isSearchFocused && isKeyboardOpen;
+
+  // Leave focused-search mode once the keyboard closes
+  useEffect(() => {
+    if (!isKeyboardOpen) {
+      setIsSearchFocused(false);
+    }
+  }, [isKeyboardOpen]);
+
+  // Let AppShell hide its header, and bring the search box to the top of the screen
+  useEffect(() => {
+    if (!isSearchFocusMode) {
+      return undefined;
+    }
+    const root = document.documentElement;
+    root.dataset.mobileSearchFocus = 'true';
+    window.scrollTo(0, 0);
+    document.getElementById('main-content')?.scrollTo?.(0, 0);
+    return () => {
+      delete root.dataset.mobileSearchFocus;
+    };
+  }, [isSearchFocusMode]);
+
+  // In focused-search mode the results scroll inside their own box that ends at the keyboard,
+  // so the search box stays at the top while scrolling through results
+  useEffect(() => {
+    if (!isSearchFocusMode) {
+      setListMaxHeight(null);
+      return undefined;
+    }
+    const vv = window.visualViewport;
+    const update = () => {
+      const el = listContainerRef.current;
+      if (!el) return;
+      const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      const top = el.getBoundingClientRect().top;
+      setListMaxHeight(Math.max(120, Math.floor(visibleBottom - top - 8)));
+    };
+    const frame = requestAnimationFrame(update);
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    return () => {
+      cancelAnimationFrame(frame);
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [isSearchFocusMode]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -552,8 +618,8 @@ export default function StudentsPage() {
 
   return (
     <PageLayout
-      title={pageTitle}
-      description={pageDescription}
+      title={isSearchFocusMode ? undefined : pageTitle}
+      description={isSearchFocusMode ? undefined : pageDescription}
       fullHeight={false}
     >
       {supabaseLoading ? (
@@ -580,8 +646,8 @@ export default function StudentsPage() {
         </div>
       ) : isSuccess ? (
         <Card className="w-full">
-          <CardHeader className="space-y-sm">
-            <div className="flex items-center justify-between">
+          <CardHeader className={isSearchFocusMode ? 'space-y-sm p-sm' : 'space-y-sm'}>
+            <div className={isSearchFocusMode ? 'hidden' : 'flex items-center justify-between'}>
               <CardTitle className="text-base font-semibold text-foreground">
                 {isAdmin ? 'רשימת תלמידים' : 'רשימת התלמידים שלי'}
               </CardTitle>
@@ -654,10 +720,16 @@ export default function StudentsPage() {
               tags={tagOptions}
               showInstructorFilter={isAdmin}
               canViewInactive={isAdmin || canViewInactive}
+              compact={isSearchFocusMode}
+              onSearchFocus={() => setIsSearchFocused(true)}
             />
           </CardHeader>
 
-          <CardContent className="p-0">
+          <CardContent
+            ref={listContainerRef}
+            className="p-0"
+            style={isSearchFocusMode && listMaxHeight ? { maxHeight: listMaxHeight, overflowY: 'auto', overscrollBehavior: 'contain' } : undefined}
+          >
             {hasNoResults ? (
               <div className="p-lg text-center text-neutral-600">
                 לא נמצאו תלמידים התואמים את הסינון.

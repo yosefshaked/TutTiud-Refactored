@@ -31,6 +31,8 @@ export function StudentFilterSection({
   showStatusFilter = true, // Allow hiding status filter when instructors can't view inactive
   showMyStudentsOption = false, // Show 'My Students' option in instructor dropdown for admin instructors
   currentUserId = null, // Current user ID for 'My Students' option
+  compact = false, // Mobile focused-search mode: only the search input (+ active filters notice)
+  onSearchFocus,
 }) {
   // Normalize handler props for backward compatibility
   const handleStatusChange = onStatusChange || onStatusFilterChange || (() => {});
@@ -45,8 +47,8 @@ export function StudentFilterSection({
   return (
     <div className="space-y-sm">
       {/* Search Box with Collapsible Advanced Filters - matching NewSessionForm design */}
-      <div className="space-y-2 p-3 bg-neutral-50 rounded-lg border border-neutral-200">
-        <div className="flex items-center justify-between gap-2 mb-2">
+      <div className={cn('space-y-2 bg-neutral-50 rounded-lg border border-neutral-200', compact ? 'p-2' : 'p-3')}>
+        <div className={cn('flex items-center justify-between gap-2 mb-2', compact && 'hidden')}>
           <p className="text-xs font-medium text-neutral-600 text-right">🔍 חיפוש</p>
           <Button
             type="button"
@@ -74,13 +76,40 @@ export function StudentFilterSection({
             placeholder="חיפוש לפי שם, טלפון, תעודת זהות..."
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            onFocus={onSearchFocus}
+            onKeyDown={(e) => {
+              // "Search"/Enter on the mobile keyboard closes the keyboard to reveal the results
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            enterKeyHint="search"
             className="pr-9 text-right"
             dir="rtl"
           />
         </div>
 
+        {/* Focused-search mode: advanced filters are hidden, so make active ones visible */}
+        {compact && hasAdvancedFilters && (
+          <div className="flex items-center justify-between gap-2 text-xs text-amber-800" dir="rtl">
+            <span>שימו לב: יש מסננים פעילים שעשויים להסתיר תלמידים</span>
+            {onResetFilters && (
+              <button
+                type="button"
+                // Keep the keyboard open while resetting
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={onResetFilters}
+                className="shrink-0 font-semibold underline"
+              >
+                איפוס
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Advanced Filters - Collapsible within search box */}
-        {showAdvancedFilters && (
+        {showAdvancedFilters && !compact && (
           <div className="pt-2 border-t border-neutral-200 animate-in fade-in slide-in-from-top-2 duration-200">
             <p className="text-xs font-medium text-neutral-600 text-right mb-2">⚙️ מסננים מתקדמים</p>
             <div className="grid gap-sm sm:grid-cols-2 lg:grid-cols-4">
