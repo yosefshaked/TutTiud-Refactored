@@ -12,7 +12,7 @@ import { useOrg } from "@/org/OrgContext.jsx"
 import { cn } from "@/lib/utils"
 import NewSessionModal from "@/features/sessions/components/NewSessionModal.jsx"
 import { SessionModalContext } from "@/features/sessions/context/SessionModalContext.jsx"
-import useKeyboardAwareBottomOffset from "@/hooks/useKeyboardAwareBottomOffset.js"
+import { useIsKeyboardOpen } from "@/hooks/useKeyboardAwareBottomOffset.js"
 import OrgLogo from "@/components/layout/OrgLogo.jsx"
 import { WelcomeTour } from "@/features/onboarding/components/WelcomeTour.jsx"
 import CustomTourRenderer from "@/features/onboarding/components/CustomTourRenderer.jsx"
@@ -57,7 +57,9 @@ function buildNavItems(role) {
 }
 
 function MobileNavigation({ navItems = [], onOpenSessionModal }) {
-  const keyboardOffset = useKeyboardAwareBottomOffset()
+  // Hide the bottom navigation while the on-screen keyboard is open: lifting it above the
+  // keyboard covered the little space left for content (e.g. search results).
+  const isKeyboardOpen = useIsKeyboardOpen()
   const location = useLocation()
   const studentsRouteActive = React.useMemo(() => {
     const p = location.pathname
@@ -71,10 +73,12 @@ function MobileNavigation({ navItems = [], onOpenSessionModal }) {
     <nav
       role="navigation"
       aria-label="ניווט ראשי"
-      className="fixed inset-x-0 bottom-0 z-[60] border-t border-border bg-surface px-lg pb-sm pt-xs shadow-lg md:hidden"
-      style={keyboardOffset > 0 
-        ? { position: 'fixed', transform: `translateY(-${keyboardOffset}px) translateZ(0)`, willChange: 'transform', isolation: 'isolate' } 
-        : { position: 'fixed', transform: 'translateZ(0)', willChange: 'transform', isolation: 'isolate' }}
+      aria-hidden={isKeyboardOpen ? true : undefined}
+      className={cn(
+        "fixed inset-x-0 bottom-0 z-[60] border-t border-border bg-surface px-lg pb-sm pt-xs shadow-lg md:hidden",
+        isKeyboardOpen && "hidden"
+      )}
+      style={{ position: 'fixed', transform: 'translateZ(0)', willChange: 'transform', isolation: 'isolate' }}
     >
       <div className="relative mx-auto grid max-w-md grid-cols-5 items-center gap-md">
         {navItems.slice(0, 2).map((item) => {
@@ -409,6 +413,7 @@ export default function AppShell({ children }) {
         <div className="relative flex min-h-screen flex-1 flex-col pb-[88px] md:h-screen md:pb-0">
           <header
             ref={headerRef}
+            data-app-header=""
             className="sticky top-0 z-20 border-b border-border bg-surface/80 px-sm py-sm backdrop-blur md:border-none md:bg-transparent md:px-md md:py-sm"
           >
             <div className="flex items-center justify-between gap-xs">

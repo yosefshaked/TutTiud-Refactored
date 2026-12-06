@@ -26,9 +26,11 @@ import { normalizeTagIdsForWrite } from '@/features/students/utils/tags.js';
 import { useStudentTags } from '@/features/students/hooks/useStudentTags.js';
 import { getStudentComparator, STUDENT_SORT_OPTIONS } from '@/features/students/utils/sorting.js';
 import { saveFilterState, loadFilterState } from '@/features/students/utils/filter-state.js';
+import { toSearchTokens, textMatchesTokens, digitsMatch } from '@/features/students/utils/search.js';
 import { normalizeMembershipRole, isAdminRole } from '@/features/students/utils/endpoints.js';
 import { fetchLooseSessions } from '@/features/sessions/api/loose-sessions.js';
 import MyPendingReportsCard from '@/features/sessions/components/MyPendingReportsCard.jsx';
+import { useIsKeyboardOpen } from '@/hooks/useKeyboardAwareBottomOffset.js';
 
 export default function StudentsPage() {
   const { activeOrg, activeOrgId, activeOrgHasConnection, tenantClientReady } = useOrg();
@@ -55,6 +57,10 @@ export default function StudentsPage() {
   const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'inactive' | 'all'
   const [filteredStudents, setFilteredStudents] = useState([]); // Local client-side filtered list
   const [filtersRestored, setFiltersRestored] = useState(false); // Track when filters have been restored from sessionStorage
+  const [filtersRestoredFor, setFiltersRestoredFor] = useState(''); // `${orgId}:${filterMode}` the restored filters belong to
+  const [isSearchFocused, setIsSearchFocused] = useState(false); // Search input focused (mobile focused-search mode)
+  const [visibleViewport, setVisibleViewport] = useState(null); // Visible area above the keyboard (focused-search panel)
+  const isKeyboardOpen = useIsKeyboardOpen();
   const [pendingReportsCount, setPendingReportsCount] = useState(0); // Count of loose reports awaiting assignment
   const [pendingReportsDialogOpen, setPendingReportsDialogOpen] = useState(false); // For instructor's pending reports dialog
   const [canViewInactive, setCanViewInactive] = useState(false); // For instructors - permission to view inactive students
@@ -189,6 +195,7 @@ export default function StudentsPage() {
     
     // Mark filters as restored so fetching can proceed
     setFiltersRestored(true);
+    setFiltersRestoredFor(`${activeOrgId}:${filterMode}`);
   }, [activeOrgId, filterMode, isAdmin]);
 
   // Load visibility setting for instructors and handle statusFilter restoration
@@ -294,9 +301,10 @@ export default function StudentsPage() {
     }
   }, [isAdmin, user, instructors, activeOrgId]);
 
-  // Save filter state whenever it changes
+  // Save filter state whenever it changes (only after this org/mode's saved filters were restored,
+  // so the initial defaults don't overwrite them and the saved timestamp isn't refreshed needlessly)
   useEffect(() => {
-    if (activeOrgId) {
+    if (activeOrgId && filtersRestoredFor === `${activeOrgId}:${filterMode}`) {
       const filterState = {
         searchQuery,
         dayFilter,
@@ -312,7 +320,7 @@ export default function StudentsPage() {
       
       saveFilterState(activeOrgId, filterMode, filterState);
     }
-  }, [activeOrgId, filterMode, isAdmin, searchQuery, dayFilter, instructorFilterId, tagFilter, sortBy, statusFilter]);
+  }, [activeOrgId, filterMode, filtersRestoredFor, isAdmin, searchQuery, dayFilter, instructorFilterId, tagFilter, sortBy, statusFilter]);
 
   // Client-side filtering and sorting - applied to all fetched students
   useEffect(() => {
@@ -331,15 +339,18 @@ export default function StudentsPage() {
       });
     }
 
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      result = result.filter((s) => {
-        const name = (s.name || '').toLowerCase();
-        const phone = (s.contact_phone || '').toLowerCase();
-        const nationalId = (s.national_id || '').toLowerCase();
-        return name.includes(query) || phone.includes(query) || nationalId.includes(query);
-      });
+    // Filter by search query. Normalized (extra/hard spaces, invisible marks from mobile keyboards)
+    // and word-based, so "first last", "last first" and "  first  last " all match.
+    const tokens = toSearchTokens(searchQuery);
+    if (tokens.length) {
+      result = result.filter((s) => (
+        textMatchesTokens(s.name, tokens) ||
+        textMatchesTokens(s.contact_name, tokens) ||
+        textMatchesTokens(s.contact_phone, tokens) ||
+        textMatchesTokens(s.national_id, tokens) ||
+        digitsMatch(s.contact_phone, searchQuery) ||
+        digitsMatch(s.national_id, searchQuery)
+      ));
     }
 
     // Filter by day of week
@@ -366,6 +377,64 @@ export default function StudentsPage() {
 
     setFilteredStudents(result);
   }, [students, isAdmin, statusFilter, searchQuery, dayFilter, instructorFilterId, tagFilter, sortBy, canViewInactive]);
+
+  // Mobile focused search: while typing in the search box with the on-screen keyboard open,
+  // show only the search box + results (page/app headers and bottom nav are hidden).
+  const isSearchFocusMode = isSearchFocused && isKeyboardOpen;
+
+  // Leave focused-search mode once the keyboard closes
+  useEffect(() => {
+    if (!isKeyboardOpen) {
+      setIsSearchFocused(false);
+    }
+  }, [isKeyboardOpen]);
+
+  // Let AppShell hide its header, and bring the search box to the top of the screen
+  useEffect(() => {
+    if (!isSearchFocusMode) {
+      return undefined;
+    }
+    const root = document.documentElement;
+    root.dataset.mobileSearchFocus = 'true';
+    window.scrollTo(0, 0);
+    document.getElementById('main-content')?.scrollTo?.(0, 0);
+    return () => {
+      delete root.dataset.mobileSearchFocus;
+    };
+  }, [isSearchFocusMode]);
+
+  // In focused-search mode the list card becomes a fixed panel covering exactly the visible area
+  // above the keyboard: the search box stays at its top and only the results scroll inside it.
+  // Tracking the visual viewport keeps it in place even when the browser scrolls/pans the page
+  // (e.g. iOS moves the visual viewport while the keyboard is open).
+  useEffect(() => {
+    if (!isSearchFocusMode) {
+      setVisibleViewport(null);
+      return undefined;
+    }
+    const vv = window.visualViewport;
+    const update = () => {
+      setVisibleViewport({
+        top: vv ? vv.offsetTop : 0,
+        left: vv ? vv.offsetLeft : 0,
+        width: vv ? vv.width : window.innerWidth,
+        height: vv ? vv.height : window.innerHeight,
+      });
+    };
+    update();
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update);
+    return () => {
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update);
+    };
+  }, [isSearchFocusMode]);
+
+  const focusPanelActive = isSearchFocusMode && Boolean(visibleViewport);
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -552,8 +621,8 @@ export default function StudentsPage() {
 
   return (
     <PageLayout
-      title={pageTitle}
-      description={pageDescription}
+      title={isSearchFocusMode ? undefined : pageTitle}
+      description={isSearchFocusMode ? undefined : pageDescription}
       fullHeight={false}
     >
       {supabaseLoading ? (
@@ -579,9 +648,19 @@ export default function StudentsPage() {
           <span>טוען את רשימת התלמידים...</span>
         </div>
       ) : isSuccess ? (
-        <Card className="w-full">
-          <CardHeader className="space-y-sm">
-            <div className="flex items-center justify-between">
+        <Card
+          className={focusPanelActive ? 'flex flex-col rounded-none border-0 shadow-none' : 'w-full'}
+          style={focusPanelActive ? {
+            position: 'fixed',
+            top: visibleViewport.top,
+            left: visibleViewport.left,
+            width: visibleViewport.width,
+            height: visibleViewport.height,
+            zIndex: 55,
+          } : undefined}
+        >
+          <CardHeader className={isSearchFocusMode ? 'shrink-0 space-y-sm p-sm' : 'space-y-sm'}>
+            <div className={isSearchFocusMode ? 'hidden' : 'flex items-center justify-between'}>
               <CardTitle className="text-base font-semibold text-foreground">
                 {isAdmin ? 'רשימת תלמידים' : 'רשימת התלמידים שלי'}
               </CardTitle>
@@ -654,10 +733,14 @@ export default function StudentsPage() {
               tags={tagOptions}
               showInstructorFilter={isAdmin}
               canViewInactive={isAdmin || canViewInactive}
+              compact={isSearchFocusMode}
+              onSearchFocus={() => setIsSearchFocused(true)}
             />
           </CardHeader>
 
-          <CardContent className="p-0">
+          <CardContent
+            className={focusPanelActive ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-0' : 'p-0'}
+          >
             {hasNoResults ? (
               <div className="p-lg text-center text-neutral-600">
                 לא נמצאו תלמידים התואמים את הסינון.
